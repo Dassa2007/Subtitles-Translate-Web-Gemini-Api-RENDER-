@@ -5,7 +5,7 @@ import zipfile
 import io
 import threading
 import queue
-from flask import Flask, render_template, request, send_file, flash, redirect, url_for, Response, jsonify
+from flask import Flask, render_template, request, send_file, Response, jsonify
 from werkzeug.utils import secure_filename
 from google import genai
 from google.genai import types
@@ -31,7 +31,7 @@ def get_client():
     global current_key_index
     with key_lock:
         if not clients:
-            raise Exception("No API keys configured")
+            raise Exception("No API keys configured in Environment Variables.")
         client = clients[current_key_index]
         current_key_index = (current_key_index + 1) % len(clients)
         return client
@@ -119,7 +119,7 @@ def translate_subtitle(content, filename, progress_queue):
             return None
         
         translated_lines = []
-        batch_size = 20
+        batch_size = 15  # පොඩි කරලා තියෙනවා API load එක අඩු කරන්න
         
         for i in range(0, len(lines_to_translate), batch_size):
             batch = lines_to_translate[i:i+batch_size]
@@ -132,6 +132,8 @@ def translate_subtitle(content, filename, progress_queue):
             {chr(10).join(batch)}"""
             
             max_retries = 5
+            batch_translated = []
+            
             for attempt in range(max_retries):
                 try:
                     client = get_client()
@@ -141,19 +143,32 @@ def translate_subtitle(content, filename, progress_queue):
                         config=types.GenerateContentConfig(temperature=0.2)
                     )
                     batch_translated = [line.strip() for line in response.text.strip().split('\n') if line.strip()]
+                    
+                    # AI එකෙන් වැඩිපුර පේළි එව්වොත් කපන්න
+                    if len(batch_translated) > len(batch):
+                        batch_translated = batch_translated[:len(batch)]
+                    # අඩුවෙන් එව්වොත් හිස් ඒවා දාන්න
+                    while len(batch_translated) < len(batch):
+                        batch_translated.append("")
+                        
                     translated_lines.extend(batch_translated)
                     break
                 except Exception as e:
                     if attempt == max_retries - 1:
-                        raise e
-                    wait_time = (2 ** attempt) + (0.1 * attempt)
+                        # 5 පාරක් ට්‍රයි කරලත් බැරි නම් ඒ ටික එහෙම්මම තියන්න
+                        translated_lines.extend(batch)
+                        break
+                    wait_time = (2 ** attempt) + 1
                     time.sleep(wait_time)
             
+            # Live Preview එකට වචන ටික යවනවා
             progress_queue.put({
                 'type': 'progress',
                 'translated': len(translated_lines),
                 'total': len(lines_to_translate),
-                'file': filename
+                'file': filename,
+                'original_batch': batch,
+                'translated_batch': batch_translated
             })
         
         line_index = 0
@@ -184,7 +199,7 @@ def progress(session_id):
         
         while True:
             try:
-                item = q.get(timeout=30)
+                item = q.get(timeout=60) # Timeout එක 60ට වැඩි කළා
                 if item is None:
                     break
                 yield f"data: {json.dumps(item)}\n\n"
