@@ -119,14 +119,20 @@ def translate_subtitle(content, filename, progress_queue):
             return None
         
         translated_lines = []
-        batch_size = 15  # පොඩි කරලා තියෙනවා API load එක අඩු කරන්න
+        batch_size = 15  # API load එක අඩු කරන්න පොඩි කරලා තියෙනවා
         
         for i in range(0, len(lines_to_translate), batch_size):
             batch = lines_to_translate[i:i+batch_size]
             
-            prompt = f"""Translate the following subtitles to natural Sinhala.
-            Return ONLY the translated text, line by line. Do not add numbering, quotes, or extra text.
-            If a line is empty, keep it empty.
+            # AI එකට දෙන දැඩි උපදෙස් (Singlish එන එක නවත්තන්න)
+            prompt = f"""You are a professional Sinhala subtitle translator.
+            Translate the following subtitles to natural Sinhala.
+            
+            CRITICAL RULES:
+            1. You MUST output in Sinhala Unicode characters (e.g., මොකද කරන්නේ). 
+            2. Do NOT use English letters to write Sinhala (No Singlish). 
+            3. Return ONLY the translated text, line by line. Do not add numbering, quotes, or extra text.
+            4. Maintain exactly the same number of lines as the input. If a line is empty, keep it empty.
             
             Subtitles:
             {chr(10).join(batch)}"""
@@ -140,7 +146,7 @@ def translate_subtitle(content, filename, progress_queue):
                     response = client.models.generate_content(
                         model='gemini-3.5-flash-lite',
                         contents=prompt,
-                        config=types.GenerateContentConfig(temperature=0.2)
+                        config=types.GenerateContentConfig(temperature=0.1) # temperature අඩු කළා නිවැරදි උත්තරයට
                     )
                     batch_translated = [line.strip() for line in response.text.strip().split('\n') if line.strip()]
                     
@@ -199,7 +205,7 @@ def progress(session_id):
         
         while True:
             try:
-                item = q.get(timeout=60) # Timeout එක 60ට වැඩි කළා
+                item = q.get(timeout=60)
                 if item is None:
                     break
                 yield f"data: {json.dumps(item)}\n\n"
