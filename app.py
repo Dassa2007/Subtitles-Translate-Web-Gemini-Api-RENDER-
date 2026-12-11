@@ -5,6 +5,7 @@ import zipfile
 import io
 import threading
 import queue
+import re  # සිංහල අකුරු චෙක් කරන්න අලුතෙන් එකතු කළා
 from flask import Flask, render_template, request, send_file, Response, jsonify
 from werkzeug.utils import secure_filename
 from google import genai
@@ -118,22 +119,13 @@ def translate_subtitle(content, filename, progress_queue):
             return None
         
         translated_lines = []
-        batch_size = 20 # JSON එකක් නිසා 20ක් දාන්න පුළුවන්
+        batch_size = 15
         
         for i in range(0, len(lines_to_translate), batch_size):
             batch = lines_to_translate[i:i+batch_size]
             
-            # AI එකට JSON Array එකක් විදියට උත්තර දෙන්න කියලා අහනවා (පේළි මිස් නොවෙන්න)
-            prompt = f"""You are a professional Sinhala subtitle translator.
-            Translate the following {len(batch)} subtitle lines to Sinhala.
-            
-            RULES:
-            1. Output MUST be a valid JSON array of strings, containing exactly {len(batch)} items.
-            2. Use Sinhala Unicode characters ONLY (e.g., මොකද කරන්නේ). No English letters or Korean.
-            3. If a line contains profanity or NSFW words, translate them accurately to Sinhala without censoring.
-            4. If a line is empty or untranslatable, use "-" for that item.
-            5. Do NOT include markdown blocks (like ```json), just output the raw JSON array.
-            
+            prompt = f"""Translate the following {len(batch)} lines to natural Sinhala.
+            Return ONLY a valid JSON array of strings. Do NOT use markdown.
             Input lines:
             {json.dumps(batch, ensure_ascii=False)}
             """
@@ -149,7 +141,9 @@ def translate_subtitle(content, filename, progress_queue):
                         contents=prompt,
                         config=types.GenerateContentConfig(
                             temperature=0.1,
-                            # Safety filters අයින් කිරීම (NSFW වචන නිසා කොරියන් එන එක නවත්තන්න)
+                            # දැඩි උපදෙස් (System Instruction) - වෙන භාෂා එන එක නවත්තන්න
+                            system_instruction="You are an expert Sinhala subtitle translator. You MUST output ONLY in Sinhala Unicode characters. NEVER output Tamil, Hindi, Kannada, Telugu, English, or any other language.",
+                            # Safety filters අයින් කිරීම
                             safety_settings=[
                                 types.SafetySetting(category="HARM_CATEGORY_HARASSMENT", threshold="BLOCK_NONE"),
                                 types.SafetySetting(category="HARM_CATEGORY_HATE_SPEECH", threshold="BLOCK_NONE"),
@@ -159,16 +153,29 @@ def translate_subtitle(content, filename, progress_queue):
                         )
                     )
                     
-                    # JSON එක කියවා ගැනීම
                     raw_text = response.text.strip()
                     if raw_text.startswith("```json"):
                         raw_text = raw_text[7:]
+                    if raw_text.startswith("```"):
+                        raw_text = raw_text[3:]
                     if raw_text.endswith("```"):
                         raw_text = raw_text[:-3]
                     
                     parsed = json.loads(raw_text.strip())
                     
                     if isinstance(parsed, list) and len(parsed) == len(batch):
+                        # 🚨 එවපු උත්තරේ ඇත්තටම සිංහලද කියලා චෙක් කිරීම
+                        is_valid_sinhala = True
+                        for item in parsed:
+                            if item and str(item) != "-":
+                                # සිංහල අකුරු (Unicode) තියෙනවද බලනවා
+                                if not re.search(r'[\u0D80-\u0DFF]', str(item)):
+                                    is_valid_sinhala = False
+                                    break
+                        
+                        if not is_valid_sinhala:
+                            raise ValueError("AI returned non-Sinhala text (Tamil/Hindi/English detected).")
+
                         batch_translated = [str(item) if item != "-" else "" for item in parsed]
                         translated_lines.extend(batch_translated)
                         break
@@ -177,7 +184,7 @@ def translate_subtitle(content, filename, progress_queue):
                         
                 except Exception as e:
                     if attempt == max_retries - 1:
-                        translated_lines.extend(batch) # බැරි නම් ඉංග්‍රීසිම තියන්න
+                        translated_lines.extend(batch) # 5 පාරක් බැරි වුනොත් ඉංග්‍රීසිම තියන්න
                         batch_translated = batch
                         break
                     wait_time = (2 ** attempt) + 1
