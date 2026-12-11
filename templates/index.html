@@ -18,41 +18,72 @@
             background: linear-gradient(135deg, #ff0844 0%, #ffb199 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
-            padding: 40px 0;
+            padding: 30px 0;
             text-align: center;
         }
         .card {
-            background: rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.05);
             backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.1);
             border-radius: 15px;
             color: #fff;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
         }
         .btn-primary {
             background: linear-gradient(135deg, #ff0844 0%, #ffb199 100%);
             border: none;
+            font-weight: bold;
         }
         .btn-primary:hover {
             background: linear-gradient(135deg, #ffb199 0%, #ff0844 100%);
         }
         .progress {
-            height: 20px;
+            height: 15px;
             background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
         }
         .progress-bar {
             background: linear-gradient(135deg, #ff0844 0%, #ffb199 100%);
         }
+        
+        /* Live Preview Box Styles */
         #output {
-            background: rgba(0, 0, 0, 0.5);
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255,255,255,0.1);
             border-radius: 10px;
             padding: 15px;
-            max-height: 300px;
+            max-height: 400px;
             overflow-y: auto;
             font-family: monospace;
-            font-size: 0.9em;
-            white-space: pre-wrap;
+            font-size: 0.95em;
             display: none;
+            text-align: left;
         }
+        
+        /* ඉංග්‍රීසි සහ සිංහල වචන වලට Styles */
+        .sub-line {
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            word-wrap: break-word;
+        }
+        .orig-text {
+            color: #a0a0a0;
+            display: block;
+            font-size: 0.85em;
+            margin-bottom: 2px;
+        }
+        .trans-text {
+            color: #00FF00; /* දම් පාට / කොළ පාට */
+            display: block;
+            font-weight: bold;
+            font-size: 1.05em;
+        }
+        
+        /* Scrollbar එක ලස්සන කරන්න */
+        #output::-webkit-scrollbar { width: 8px; }
+        #output::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); border-radius: 10px; }
+        #output::-webkit-scrollbar-thumb { background: #ff0844; border-radius: 10px; }
     </style>
 </head>
 <body>
@@ -61,27 +92,30 @@
         <p class="lead">Translate your SRT files to Sinhala instantly using AI.</p>
     </div>
 
-    <div class="container mt-4">
+    <div class="container mt-4 mb-5">
         <div class="row justify-content-center">
             <div class="col-md-8">
                 <div class="card p-4">
-                    <h3 class="mb-4">Upload Subtitle Files</h3>
+                    <h3 class="mb-4 text-center">Upload Subtitle Files</h3>
                     <form id="uploadForm" enctype="multipart/form-data">
                         <div class="mb-3">
                             <input class="form-control" type="file" name="subtitle" accept=".srt,.ass,.zip" multiple required>
-                            <small class="text-muted">You can upload up to 20 SRT/ASS files or ZIP archives.</small>
+                            <small class="text-muted mt-2 d-block">You can upload up to 20 SRT/ASS files or ZIP archives.</small>
                         </div>
                         <button type="submit" class="btn btn-primary btn-lg w-100">Translate to Sinhala</button>
                     </form>
 
                     <div id="progressSection" class="mt-4" style="display: none;">
-                        <h5>Progress</h5>
+                        <h5 class="text-center">Live Preview & Progress</h5>
                         <div class="progress mb-2">
-                            <div id="progressBar" class="progress-bar" role="progressbar" style="width: 0%;"></div>
+                            <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%;"></div>
                         </div>
-                        <p id="progressText" class="text-center"></p>
+                        <p id="progressText" class="text-center text-warning fw-bold"></p>
+                        
+                        <!-- මෙතන තමයි වචන පේන්නේ -->
                         <div id="output"></div>
-                        <a id="downloadLink" class="btn btn-success w-100 mt-3" style="display: none;" href="#">Download ZIP</a>
+                        
+                        <a id="downloadLink" class="btn btn-success btn-lg w-100 mt-3" style="display: none;" href="#">📥 Download Translated ZIP</a>
                     </div>
                 </div>
             </div>
@@ -102,7 +136,7 @@
             
             progressSection.style.display = 'block';
             output.style.display = 'block';
-            output.textContent = 'Starting translation...\n';
+            output.innerHTML = '<p class="text-info">Starting translation... Please wait...</p>\n';
             progressBar.style.width = '0%';
             progressText.textContent = '0%';
             downloadLink.style.display = 'none';
@@ -115,7 +149,7 @@
                 const data = await response.json();
                 
                 if (data.error) {
-                    output.textContent += `Error: ${data.error}\n`;
+                    output.innerHTML += `<p class="text-danger">Error: ${data.error}</p>`;
                     return;
                 }
 
@@ -128,28 +162,47 @@
                         const pct = Math.round((msg.translated / msg.total) * 100);
                         progressBar.style.width = `${pct}%`;
                         progressText.textContent = `${pct}% (${msg.translated}/${msg.total} lines) - ${msg.file}`;
-                        output.textContent += `Translating ${msg.file}: ${pct}%\n`;
+                        
+                        // වචන ටික එකින් එක පෙන්නනවා
+                        if (msg.original_batch && msg.translated_batch) {
+                            for (let i = 0; i < msg.original_batch.length; i++) {
+                                const orig = msg.original_batch[i];
+                                const trans = msg.translated_batch[i] || '(Missing Translation)';
+                                
+                                // HTML Element එකක් විදියට හදලා output එකට දානවා
+                                const div = document.createElement('div');
+                                div.className = 'sub-line';
+                                div.innerHTML = `<span class="orig-text">${orig}</span><span class="trans-text">${trans}</span>`;
+                                output.appendChild(div);
+                            }
+                            // අලුත් වචන එකතු වුනාම පහළටම ස්ක්‍රෝල් වෙන්න
+                            output.scrollTop = output.scrollHeight;
+                        }
+
                     } else if (msg.type === 'file_done') {
-                        output.textContent += `File ${msg.processed}/${msg.total} completed.\n`;
+                        output.innerHTML += `<p class="text-success mt-3">✅ File ${msg.processed}/${msg.total} completed.</p>`;
+                        output.scrollTop = output.scrollHeight;
                     } else if (msg.type === 'complete') {
                         progressBar.style.width = '100%';
                         progressText.textContent = '100% Complete!';
-                        output.textContent += 'Translation complete! Ready to download.\n';
+                        output.innerHTML += '<p class="text-success fw-bold mt-3">🎉 All translations completed!</p>';
                         downloadLink.href = msg.download_url;
                         downloadLink.style.display = 'block';
                         eventSource.close();
                     } else if (msg.type === 'error') {
-                        output.textContent += `Error: ${msg.message}\n`;
+                        output.innerHTML += `<p class="text-danger mt-2">⚠️ Error: ${msg.message}</p>`;
+                        output.scrollTop = output.scrollHeight;
                         eventSource.close();
                     }
                 };
 
+                // Connection එක lost වුනොත් ආයේ try කරන්න
                 eventSource.onerror = () => {
-                    output.textContent += 'Connection lost or server error.\n';
-                    eventSource.close();
+                    output.innerHTML += '<p class="text-warning">Connection lost. Retrying...</p>';
                 };
+                
             } catch (err) {
-                output.textContent += `Error: ${err.message}\n`;
+                output.innerHTML += `<p class="text-danger">Error: ${err.message}</p>`;
             }
         });
     </script>
